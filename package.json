@@ -13,7 +13,7 @@
     "lint": "eslint . --ignore-pattern .next",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:integration": "node --env-file-if-exists=.env.local --import tsx db/migrate-test.ts && node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run tests/report-concurrency.integration.test.ts tests/location-ingestion.integration.test.ts tests/data-api-security.integration.test.ts tests/forecast-retention.integration.test.ts",
+    "test:integration": "node --env-file-if-exists=.env.local --import tsx db/migrate-test.ts && node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run tests/report-concurrency.integration.test.ts tests/location-ingestion.integration.test.ts tests/data-api-security.integration.test.ts tests/forecast-retention.integration.test.ts tests/donation-store.integration.test.ts",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local --import tsx db/migrate.ts",

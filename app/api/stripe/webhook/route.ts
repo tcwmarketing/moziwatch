@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { sqlClient } from "@/db";
 import { stripeClient } from "@/lib/stripe";
+import { publicEnv } from "@/lib/env";
+import { classifyDonationEvent } from "@/lib/donation-webhook";
+import { recordDonation } from "@/lib/donation-store";
 
 export async function POST(request: Request) {
   const signature = request.headers.get("stripe-signature");
@@ -26,40 +29,41 @@ export async function POST(request: Request) {
     );
   }
 
-  if (
-    event.type === "checkout.session.completed" ||
-    event.type === "checkout.session.async_payment_succeeded" ||
-    event.type === "checkout.session.async_payment_failed" ||
-    event.type === "checkout.session.expired"
-  ) {
-    const session = event.data.object as Stripe.Checkout.Session;
-    const paid = session.payment_status === "paid";
-    const status = paid
-      ? "paid"
-      : event.type === "checkout.session.expired"
-        ? "expired"
-        : event.type === "checkout.session.async_payment_failed"
-          ? "failed"
-          : "pending";
-    await sqlClient`
-      INSERT INTO donations (
-        checkout_session_id, payment_intent_id, amount_minor, currency,
-        status, donor_email, completed_at, updated_at
-      ) VALUES (
-        ${session.id}, ${typeof session.payment_intent === "string" ? session.payment_intent : null},
-        ${session.amount_total || 0}, ${session.currency || "cad"}, ${status},
-        ${session.customer_details?.email || null},
-        ${paid ? new Date().toISOString() : null}::timestamptz, now()
-      )
-      ON CONFLICT (checkout_session_id) DO UPDATE SET
-        payment_intent_id = excluded.payment_intent_id,
-        amount_minor = excluded.amount_minor,
-        currency = excluded.currency,
-        status = excluded.status,
-        donor_email = excluded.donor_email,
-        completed_at = coalesce(donations.completed_at, excluded.completed_at),
-        updated_at = now()
-    `;
+  const result = classifyDonationEvent(event, {
+    liveMode: process.env.STRIPE_MODE === "live",
+    currency: process.env.STRIPE_DONATION_CURRENCY || "cad",
+    appUrl: publicEnv.appUrl,
+  });
+  if (result.kind === "ignored")
+    return NextResponse.json({ received: true, ignored: true });
+  if (result.kind === "invalid") {
+    console.error("Stripe donation event rejected", {
+      eventId: event.id,
+      eventType: event.type,
+      reason: result.reason,
+    });
+    return NextResponse.json(
+      { error: "Invalid donation event." },
+      { status: 422 },
+    );
+  }
+  try {
+    // Acknowledge only after the idempotent write commits. A 2xx before persistence
+    // would lose donations if the process died; unrelated events never hit the DB.
+    await recordDonation(sqlClient, result.update);
+  } catch (error) {
+    console.error("Stripe donation event persistence failed", {
+      eventId: event.id,
+      eventType: event.type,
+      code:
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : "unknown",
+    });
+    return NextResponse.json(
+      { error: "Donation processing temporarily unavailable." },
+      { status: 503 },
+    );
   }
   return NextResponse.json({ received: true });
 }

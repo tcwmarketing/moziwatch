@@ -52,6 +52,34 @@ routine releases remain owned and managed by `moziwatc`.
 
 The application accepts one-time CAD contributions from $1 through $500 and stores only payment identifiers, amount, status and the email Stripe returns; card details never enter the application. Checkout adds the card statement suffix `MOZIWATCH`, so the brand appears on card transactions without changing the legal Stripe business name.
 
+### Shared Stripe account and webhook recovery
+
+Stripe sends every subscribed Checkout event for the account, including sessions
+created by other websites. After signature verification, MoziWatch acknowledges
+unrelated events with HTTP 200 **without any database query**. It only records
+one-time sessions with `metadata.app=moziwatch` and
+`metadata.kind=venture-donation`. Sessions created before the app marker was
+introduced are supported only when their kind matches and their success URL has
+the exact configured MoziWatch origin. Subscriptions are never donations.
+
+Attributed sessions must match the configured live/test mode, CAD currency and
+$1–$500 limits. Invalid attributed events return 422 for investigation rather
+than silently pretending to record payment. A database failure returns 503 and a
+redacted log containing the event ID/type and error code, not donor details.
+Real donations are acknowledged only after the idempotent database write commits;
+returning 200 before persistence without a durable queue could lose a donation.
+Repeated or out-of-order pending/expired/failed events cannot downgrade a paid
+donation. No additional queue or recurring worker is required for this one-row
+write.
+
+On 8 December 2026, production logs identified repeated SQLSTATE `23514` failures
+on `donations_amount_check`: unrelated live Checkout amounts above $500 had been
+treated as donations. Do not relax this constraint to accommodate another site's
+payments. Deploy the attribution fix, resend affected events from Stripe's Event
+deliveries tab, and confirm HTTP 200 plus an unchanged donation count for unrelated
+sessions. A signature-only diagnostic does not prove a donation can be recorded.
+For real MoziWatch payments, verify the corresponding database record as well.
+
 ## reCAPTCHA Enterprise
 
 Public report, contact, and campground-suggestion forms obtain a single-use score-based token with a distinct action name. The server creates an assessment through the reCAPTCHA Enterprise v1 API, verifies token validity, action, production hostname, and the configurable score threshold, then fails closed when verification is unavailable. Production requires `BOT_PROTECTION_PROVIDER=recaptcha-enterprise`, `GOOGLE_API_KEY`, `GOOGLE_CLOUD_PROJECT_ID`, and `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`. `RECAPTCHA_MIN_SCORE=0.3` rejects the highest-risk score. Contact assessments below `CONTACT_RECAPTCHA_INBOX_SCORE=0.7` are retained in Spam without emailing the administrator. Enable assessment platform logs and keep the application-stored assessment ID so confirmed administrator decisions can annotate Google's site-specific model.

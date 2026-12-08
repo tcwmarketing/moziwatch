@@ -16,6 +16,20 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only-disposable
+          POSTGRES_DB: moziwatch_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d moziwatch_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -27,6 +41,11 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Verify donation persistence on disposable Postgres
+        run: node node_modules/vitest/vitest.mjs run tests/donation-store.integration.test.ts
+        env:
+          TEST_DATABASE_URL: postgresql://ci:ci-only-disposable@127.0.0.1:5432/moziwatch_test
+          TEST_DATABASE_DISPOSABLE: "true"
       - run: npm run build
         env:
           DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci

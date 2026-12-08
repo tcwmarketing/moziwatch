@@ -54,9 +54,9 @@ export async function POST(request: Request) {
           },
         },
       ],
-      metadata: { kind: "venture-donation" },
+      metadata: { app: "moziwatch", kind: "venture-donation" },
       payment_intent_data: {
-        metadata: { kind: "venture-donation" },
+        metadata: { app: "moziwatch", kind: "venture-donation" },
         statement_descriptor_suffix: "MOZIWATCH",
       },
     });
