@@ -39,6 +39,15 @@ pm2 startOrReload ecosystem.config.cjs --update-env
 pm2 save
 ```
 
+When switching release directories, check `pm2 jlist` for the actual `pm_cwd` and
+`pm_exec_path`. A reload can keep the previous directory even after changing the
+`current` symlink. For a directory switch, remove only the dedicated `moziwatch`
+process and start the new release's explicit `ecosystem.config.cjs`, health-check,
+then save. Retain the previous release for rollback. Turbopack needs build-time
+dependencies and rejects a `node_modules` symlink outside the release root; use
+the unchanged lockfile with `npm ci --include=dev` in the new release, not the
+runtime-only dependency tree.
+
 The PM2 process must be registered for boot by a server administrator once;
 routine releases remain owned and managed by `moziwatc`.
 
@@ -79,6 +88,17 @@ payments. Deploy the attribution fix, resend affected events from Stripe's Event
 deliveries tab, and confirm HTTP 200 plus an unchanged donation count for unrelated
 sessions. A signature-only diagnostic does not prove a donation can be recorded.
 For real MoziWatch payments, verify the corresponding database record as well.
+
+The 8 December repair was deployed as `stripe-webhook-b873518`. CI passed 276
+unit tests, the rollback-only real-Postgres persistence regression, lint,
+typecheck, formatting and build. The production build also passed. The original
+failing payload then returned HTTP 200 (`ignored: true`) in 237 ms. Stripe
+accepted redelivery of all five known unrelated failed events and subsequently
+reported `pending_webhooks=0` for every one. Donation counts remained unchanged
+(36 expired / 7 paid); homepage, support and health checks returned HTTP 200.
+Five pre-existing paid rows were attributable to another website; they were
+audited but not deleted or edited as part of this repair. No payments, refunds,
+endpoint settings or signing secrets were changed.
 
 ## reCAPTCHA Enterprise
 
